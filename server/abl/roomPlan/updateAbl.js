@@ -1,28 +1,22 @@
 const Ajv = require("ajv");
-const crypto = require("crypto");
+const addFormats = require("ajv-formats").default;
 const ajv = new Ajv();
+addFormats(ajv);
 
 const roomDao = require("../../dao/room-dao.js");
 const roomPlanDao = require("../../dao/room-plan-dao.js");
+const { getWeekStart } = require("../../calendar.js");
 
 const schema = {
   type: "object",
   properties: {
     id: { type: "string", minLength: 32, maxLength: 32 },
-    name: { type: "string", minLength: 1, maxLength: 15, pattern: "\\S" },
-    chores: {
+    date: { type: "string", format: "date" },
+    responsible: { type: "string", maxLength: 15 },
+    completedChores: {
       type: "array",
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string" },
-          name: { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" },
-        },
-        required: ["name"],
-        additionalProperties: false,
-      },
-      minItems: 1,
-      maxItems: 20,
+      items: { type: "string" },
+      uniqueItems: true,
     },
   },
   required: ["id"],
@@ -31,10 +25,10 @@ const schema = {
 
 async function UpdateAbl(req, res) {
   try {
-    let room = req.body;
+    let roomPlan = req.body;
 
     // validate input
-    const valid = ajv.validate(schema, room);
+    const valid = ajv.validate(schema, roomPlan);
     if (!valid) {
       res.status(400).json({
         code: "dtoInIsNotValid",
@@ -44,58 +38,71 @@ async function UpdateAbl(req, res) {
       return;
     }
 
-    if (room.name) {
-      room.name = room.name.trim();
+    // load the room plan
+    const currentRoomPlan = roomPlanDao.get(roomPlan.id);
+    if (!currentRoomPlan) {
+      res.status(404).json({
+        code: "roomPlanNotFound",
+        message: `Room plan ${roomPlan.id} not found`,
+      });
+      return;
+    }
 
-      // check if room name is unique
-      const nameTaken = roomDao
-        .list()
-        .some(
-          (item) =>
-            item.id !== room.id &&
-            item.name.toLowerCase() === room.name.toLowerCase(),
-        );
-      if (nameTaken) {
+    // check that the room of the room plan exists
+    const room = roomDao.get(currentRoomPlan.roomId);
+    if (!room) {
+      res.status(400).json({
+        code: "roomDoesNotExist",
+        message: `Room with id ${currentRoomPlan.roomId} does not exist`,
+      });
+      return;
+    }
+
+    if (roomPlan.responsible !== undefined) {
+      roomPlan.responsible = roomPlan.responsible.trim();
+    }
+
+    // check that completed chores are chores of the room
+    if (roomPlan.completedChores) {
+      const choreIdList = room.chores.map((chore) => chore.id);
+      const unknownChoreId = roomPlan.completedChores.find(
+        (choreId) => !choreIdList.includes(choreId),
+      );
+      if (unknownChoreId) {
         res.status(400).json({
-          code: "roomNameAlreadyExists",
-          message: `room with name ${room.name} already exists`,
+          code: "choreDoesNotExist",
+          message: `Chore with id ${unknownChoreId} does not exist in the room`,
         });
         return;
       }
     }
 
-    if (room.chores) {
-      room.chores = room.chores.map((chore) => ({
-        id: chore.id || crypto.randomBytes(8).toString("hex"),
-        name: chore.name.trim(),
-      }));
-    }
-
-    // update room in persistent storage
-    const updatedRoom = roomDao.update(room);
-    if (!updatedRoom) {
-      res.status(404).json({
-        code: "roomNotFound",
-        message: `Room with id ${room.id} not found`,
-      });
-      return;
-    }
-
-    // remove deleted chores from completed chores of the room plans
-    if (room.chores) {
-      const choreIdList = updatedRoom.chores.map((chore) => chore.id);
-      roomPlanDao.listByRoomId(updatedRoom.id).forEach((roomPlan) => {
-        const completedChores = roomPlan.completedChores.filter((choreId) =>
-          choreIdList.includes(choreId),
+    // check that the room has no other room plan in the week of the date
+    if (roomPlan.date) {
+      const weekStart = getWeekStart(roomPlan.date);
+      const planExists = roomPlanDao
+        .listByRoomId(currentRoomPlan.roomId)
+        .some(
+          (item) =>
+            item.id !== roomPlan.id && getWeekStart(item.date) === weekStart,
         );
-        if (completedChores.length !== roomPlan.completedChores.length) {
-          roomPlanDao.update({ id: roomPlan.id, completedChores });
-        }
-      });
+      if (planExists) {
+        res.status(400).json({
+          code: "roomPlanAlreadyExists",
+          message: `Room plan for room ${currentRoomPlan.roomId} and week starting ${weekStart} already exists`,
+        });
+        return;
+      }
     }
+
+    // update room plan in persistent storage
+    const updatedRoomPlan = roomPlanDao.update(roomPlan);
+
+    // add related room
+    updatedRoomPlan.room = room;
 
     // return properly filled dtoOut
-    res.json(updatedRoom);
+    res.json(updatedRoomPlan);
   } catch (e) {
     console.error(e);
     res.status(500).json({ message: e.message });

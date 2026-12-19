@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const { getWeekStart, currentWeekStart } = require("../calendar");
 
 const roomPlanFolderPath = path.join(__dirname, "storage", "roomPlanList");
+fs.mkdirSync(roomPlanFolderPath, { recursive: true });
 
 // Method to read a room plan from a file
 function get(roomPlanId) {

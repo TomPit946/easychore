@@ -1,13 +1,9 @@
 const express = require("express");
 const app = express();
-const port = 3000;
-
-app.use((req, res, next) => {
-  console.log("REQUEST:", req.method, req.url);
-  next();
-});
+const port = process.env.PORT || 3000;
 
 const roomController = require("./controllers/room-controller");
+const roomPlanController = require("./controllers/roomPlan-controller");
 
 app.use(express.json()); // podpora pro application/json
 app.use(express.urlencoded({ extended: true })); // podpora pro application/x-www-form-urlencoded
@@ -17,27 +13,8 @@ app.get("/", (req, res) => {
 });
 
 app.use("/room", roomController);
-
-app.post("/roomPlan/create", (req, res) => {
-  res.send({});
-});
-
-app.get("/roomPlan/get", (req, res) => {
-  res.send({});
-});
-
-// app.post("/roomPlan/update", (req, res) => {
-//   res.send({});
-// });
-
-app.post("/roomPlan/delete", (req, res) => {
-  res.send({});
-});
-
-app.get("/roomPlan/list", (req, res) => {
-  res.send({});
-});
+app.use("/roomPlan", roomPlanController);
 
 app.listen(port, () => {
-  console.log(`Example app listening on port ${port}`);
+  console.log(`EasyChore listening on port ${port}`);
 });

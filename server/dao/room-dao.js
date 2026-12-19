@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const roomFolderPath = path.join(__dirname, "storage", "roomList");
+fs.mkdirSync(roomFolderPath, { recursive: true });
 
 // Method to read a room from a file
 function get(roomId) {
@@ -62,7 +63,9 @@ function remove(roomId) {
 // Method to list rooms in a folder
 function list() {
   try {
-    const files = fs.readdirSync(roomFolderPath);
+    const files = fs
+      .readdirSync(roomFolderPath)
+      .filter((file) => file.endsWith(".json"));
     const roomList = files.map((file) => {
       const fileData = fs.readFileSync(path.join(roomFolderPath, file), "utf8");
       return JSON.parse(fileData);

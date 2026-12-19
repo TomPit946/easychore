@@ -2,11 +2,12 @@ const Ajv = require("ajv");
 const ajv = new Ajv();
 
 const roomDao = require("../../dao/room-dao.js");
+const roomPlanDao = require("../../dao/room-plan-dao.js");
 
 const schema = {
   type: "object",
   properties: {
-    id: { type: "string" },
+    id: { type: "string", minLength: 32, maxLength: 32 },
   },
   required: ["id"],
   additionalProperties: false,
@@ -14,6 +15,7 @@ const schema = {
 
 async function DeleteAbl(req, res) {
   try {
+    // get request query or body
     const reqParams = req.body;
 
     // validate input
@@ -26,6 +28,11 @@ async function DeleteAbl(req, res) {
       });
       return;
     }
+
+    // remove room plans of the room
+    roomPlanDao
+      .listByRoomId(reqParams.id)
+      .forEach((roomPlan) => roomPlanDao.remove(roomPlan.id));
 
     // remove room from persistent storage
     roomDao.remove(reqParams.id);
